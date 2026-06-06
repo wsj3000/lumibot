@@ -5,6 +5,7 @@ from typing import Optional
 
 import pandas as pd
 import pytz
+from alpaca.data.enums import DataFeed
 from alpaca.data.historical import CryptoHistoricalDataClient, StockHistoricalDataClient
 from alpaca.data.requests import CryptoBarsRequest, StockBarsRequest
 from alpaca.data.timeframe import TimeFrame, TimeFrameUnit
@@ -46,6 +47,7 @@ class AlpacaBacktesting(DataSourceBacktesting):
             show_progress_bar: bool = True,
             delay: int | None = None,
             pandas_data: dict | list = None,
+            data_feed: Optional[str] = None,
             **kwargs
     ):
         """
@@ -80,6 +82,9 @@ class AlpacaBacktesting(DataSourceBacktesting):
                   Alpaca includes incomplete bars for the current bar (ie: it gives you a daily bar for the current
                   day even if the day isn't over yet). That's not how lumibot does it, but it is probably
                   what most Alpaca users expect so the default is False (leave incomplete bar in the data).
+            data_feed (Optional[str], optional): Alpaca data feed to use for stock bar requests.
+                One of "sip" (default), "iex", "boats" (overnight 20:00-4:00 ET), or "overnight".
+                Pass "boats" when backtesting overnight session data. Default is None (Alpaca server default = SIP).
 
         Raises:
             ValueError: If the `config` argument is None or lacks a valid paper account setup.
@@ -108,6 +113,7 @@ class AlpacaBacktesting(DataSourceBacktesting):
         warm_up_trading_days: int = kwargs.get('warm_up_trading_days', 0)
 
         self._auto_adjust: bool = kwargs.get('auto_adjust', True)
+        self._data_feed: Optional[DataFeed] = DataFeed(data_feed) if data_feed else None
         self.CACHE_SUBFOLDER = 'alpaca'
         self._data_store: dict[str, pd.DataFrame] = {}
         self._refreshed_keys = {}
@@ -626,6 +632,7 @@ class AlpacaBacktesting(DataSourceBacktesting):
                 start=data_datetime_start,
                 end=data_datetime_end + timedelta(days=1),  # alpaca end dates are exclusive,
                 adjustment=adjustment,
+                feed=self._data_feed,
             )
 
         try:

@@ -9,7 +9,7 @@ import pytz
 
 import pandas as pd
 import pytz
-from alpaca.data.enums import Adjustment
+from alpaca.data.enums import Adjustment, DataFeed
 from alpaca.data.historical import CryptoHistoricalDataClient, OptionHistoricalDataClient, StockHistoricalDataClient
 from alpaca.data.requests import (
     CryptoBarsRequest,
@@ -231,6 +231,7 @@ class AlpacaData(DataSource):
             delay: Optional[int] = None,
             tzinfo: Optional[pytz.timezone] = None,
             remove_incomplete_current_bar: bool = False,
+            data_feed: Optional[str] = None,
             **kwargs
     ) -> None:
         """
@@ -240,16 +241,19 @@ class AlpacaData(DataSource):
         - config (dict): Configuration containing API keys for Alpaca.
         - max_workers (int, optional): The maximum number of workers for parallel processing. Default is 20.
         - chunk_size (int, optional): The size of chunks for batch requests. Default is 100.
-        - delay (Optional[int], optional): A delay parameter to control how many minutes to delay non-crypto data for. 
-          Alpaca limits you to 15-min delayed non-crypto data unless you're on a paid data plan. 
+        - delay (Optional[int], optional): A delay parameter to control how many minutes to delay non-crypto data for.
+          Alpaca limits you to 15-min delayed non-crypto data unless you're on a paid data plan.
           If not specified, uses DATA_SOURCE_DELAY environment variable or defaults to 16.
-        - tzinfo (Optional[pytz.timezone], optional): The timezone used for historical data endpoints. Datetimes in 
+        - tzinfo (Optional[pytz.timezone], optional): The timezone used for historical data endpoints. Datetimes in
           dataframes are adjusted to this timezone. Useful for setting UTC for crypto. Default is None.
         - remove_incomplete_current_bar (bool, optional): Default False.
           Whether to remove the incomplete current bar from the data.
           Alpaca includes incomplete bars for the current bar (ie: it gives you a daily bar for the current day even if
           the day isn't over yet). Some Lumibot users night not expect that, so this option will remove the incomplete
           bar from the data.
+        - data_feed (Optional[str], optional): Alpaca data feed to use for stock bar requests.
+          One of "sip" (default), "iex", "boats" (overnight 20:00-4:00 ET), or "overnight".
+          Pass "boats" when fetching overnight session data. Default is None (Alpaca server default = SIP).
         **kwargs: Additional keyword arguments, such as:
                 - auto_adjust (bool): if false, data is raw. If true, data is split and dividend automatically adjusted.
                 Default is True.
@@ -268,6 +272,7 @@ class AlpacaData(DataSource):
         self.max_workers = min(max_workers, 200)
         self._remove_incomplete_current_bar = remove_incomplete_current_bar
         self._auto_adjust: bool = kwargs.get('auto_adjust', True)
+        self._data_feed: Optional[DataFeed] = DataFeed(data_feed) if data_feed else None
 
         # When requesting data for assets for example,
         # if there is too many assets, the best thing to do would
@@ -668,6 +673,7 @@ class AlpacaData(DataSource):
                     start=start_dt,
                     end=end_dt,
                     adjustment=adjustment,
+                    feed=self._data_feed,
                 )
                 try:
                     barset = client.get_stock_bars(params)
@@ -933,7 +939,8 @@ class AlpacaData(DataSource):
                     timeframe=timeframe,
                     start=start_dt,
                     end=end_dt,
-                    adjustment=Adjustment.ALL if self._auto_adjust else Adjustment.RAW
+                    adjustment=Adjustment.ALL if self._auto_adjust else Adjustment.RAW,
+                    feed=self._data_feed,
                 )
                 barset = client.get_stock_bars(params)
 
