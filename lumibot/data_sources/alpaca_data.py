@@ -1096,7 +1096,7 @@ class AlpacaData(DataSource):
             symbol = asset.symbol
             client = self._get_stock_client()
             from alpaca.data.requests import StockLatestQuoteRequest
-            req = StockLatestQuoteRequest(symbol_or_symbols=symbol)
+            req = StockLatestQuoteRequest(symbol_or_symbols=symbol, feed=self._data_feed)
             q = client.get_stock_latest_quote(req)[symbol]
 
             # Calculate mid price if both bid and ask are available
