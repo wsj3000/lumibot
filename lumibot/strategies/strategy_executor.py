@@ -160,8 +160,14 @@ class StrategyExecutor(Thread):
             return self._market_type_cache[market_name]
 
         try:
-            # Special cases that are definitely continuous
-            if market_name == "24/7":
+            # Special cases that are definitely continuous.
+            # 24/5 trades continuously Mon-Fri (Sun 20:00 ET -> Fri 20:00 ET); the only break is
+            # the weekend. The generic gap-detection below would misclassify it as non-continuous
+            # because of the ~48h weekend gap, sending it down the regular-session path where
+            # get_time_to_close() relies on Alpaca's *regular-hours* clock and oversleeps through
+            # the overnight session. Treat 24/5 as continuous so the executor loops on
+            # is_market_open() (which is closed on weekends) instead.
+            if market_name in ("24/7", "24/5"):
                 self._market_type_cache[market_name] = True
                 return True
 
