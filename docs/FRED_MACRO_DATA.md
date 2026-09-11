@@ -13,6 +13,9 @@ self.macro.get_latest("UNRATE")
 self.macro.get_snapshot(["FEDFUNDS", "DGS10", "CPIAUCSL", "UNRATE"])
 ```
 
+`get_snapshot()` also accepts comma-separated series IDs. JSON-encoded arrays
+received from agent tool adapters are normalized to the same list form.
+
 ## Agent Tools
 
 Agents receive these built-ins automatically:
@@ -31,6 +34,10 @@ You do not need to manually attach these tools. They are included with the rest 
 Lumibot uses the official FRED/ALFRED API and passes `realtime_start` and `realtime_end` based on the strategy datetime. This is the strict point-in-time path for macro backtests.
 
 Lumibot does not use public CSV fallbacks for macro data. Built-in FRED agent tools are hidden during backtests unless `FRED_API_KEY` is configured. This prevents agents from accidentally using macro data without a point-in-time data contract in historical simulations.
+
+FRED series IDs are validated before any network request. HTTP and transport
+failures are reported without credential-bearing request URLs, so
+`FRED_API_KEY` is not exposed through exception text or agent tool errors.
 
 ## Backtest Date Safety
 

@@ -7,9 +7,14 @@ Deploy marker: `e51a0478`
 ### Fixed
 - **Explicit broker cancel/modify calls no longer get suppressed by local order state.** Schwab and Tradier now send `cancel_order()` and `_modify_order()` requests to the broker even when Lumibot's local order status is already `CANCELLING`, filled, canceled, expired, or errored, preventing a strategy-side cancel-pending state from blocking the actual broker API call.
 - **Rejected broker-status checks now have a compatibility alias.** `Order.OrderStatus.REJECTED` maps to Lumibot's existing `ERROR` status so generated strategies that check rejected outcomes do not crash while new strategy guidance moves toward `ERROR`.
+- **FRED snapshots accept JSON-encoded series arrays produced by agent tool adapters.** Values such as `["FEDFUNDS", "DGS10"]` are normalized before lookup instead of sending bracketed or quoted IDs to FRED.
+
+### Security
+- **FRED request failures no longer expose API keys in exception text.** Series IDs are validated before network access, and HTTP or transport failures omit credential-bearing prepared URLs while retaining the exception type and HTTP status for diagnosis.
 
 ### Tests
 - **Schwab and Tradier regression tests now cover local terminal/cancel-pending states.** The targeted tests include the exact lifecycle where strategy code marks an order `CANCELLING` before broker cancel and assert the broker API is still called.
+- **FRED regression tests cover agent-encoded arrays, pre-request identifier validation, and sanitized HTTP and connection failures.**
 
 ## 4.5.46 - Unreleased
 

@@ -6,13 +6,13 @@ import time
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
-from zoneinfo import ZoneInfo
 
 import requests
-
+from zoneinfo import ZoneInfo
 
 FRED_API_BASE_URL = "https://api.stlouisfed.org/fred"
 FRED_REALTIME_TIMEZONE = ZoneInfo("America/Chicago")
+FRED_SERIES_ID_PATTERN = re.compile(r"^[A-Z0-9][A-Z0-9_.-]{0,254}$")
 
 
 CURATED_FRED_SERIES: dict[str, dict[str, str]] = {
@@ -79,6 +79,33 @@ def _safe_float(value: Any) -> float | None:
         return None
 
 
+def _normalize_series_id(value: Any) -> str:
+    series_id = str(value or "").strip().upper()
+    if not series_id:
+        raise ValueError("series_id is required.")
+    if not FRED_SERIES_ID_PATTERN.fullmatch(series_id):
+        raise ValueError("series_id may contain only letters, numbers, '.', '_', and '-'.")
+    return series_id
+
+
+def _snapshot_series_items(series_ids: list[str] | tuple[str, ...] | str) -> list[Any]:
+    if not isinstance(series_ids, str):
+        return list(series_ids)
+
+    text = series_ids.strip()
+    if not text:
+        return []
+    if text.startswith("["):
+        try:
+            decoded = json.loads(text)
+        except json.JSONDecodeError:
+            return [text]
+        if isinstance(decoded, list):
+            return decoded
+        return [text]
+    return [part.strip() for part in text.split(",") if part.strip()]
+
+
 class FREDMacroData:
     """FRED/ALFRED macro data client with local caching and strategy-date gating.
 
@@ -135,9 +162,22 @@ class FREDMacroData:
         if cache_path.exists():
             return json.loads(cache_path.read_text(encoding="utf-8"))
         self._rate_limit()
-        response = requests.get(url, params=params, timeout=30)
-        response.raise_for_status()
-        payload = response.json()
+        response = None
+        try:
+            response = requests.get(url, params=params, timeout=30)
+            response.raise_for_status()
+            payload = response.json()
+        except requests.RequestException as exc:
+            error_response = getattr(exc, "response", None)
+            if error_response is None:
+                error_response = response
+            status_code = getattr(error_response, "status_code", None)
+            details = type(exc).__name__
+            if status_code is not None:
+                details = f"{details}, HTTP {status_code}"
+            # Never include ``exc`` or the prepared response URL here: requests
+            # renders query parameters verbatim, including the FRED API key.
+            raise RuntimeError(f"FRED API request failed ({details}).") from None
         cache_path.parent.mkdir(parents=True, exist_ok=True)
         cache_path.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
         return payload
@@ -168,9 +208,7 @@ class FREDMacroData:
         as_of: Any | None = None,
         limit: int | None = None,
     ) -> dict[str, Any]:
-        series = str(series_id or "").strip().upper()
-        if not series:
-            raise ValueError("series_id is required.")
+        series = _normalize_series_id(series_id)
         as_of_date = self._effective_as_of_date(as_of)
         start_text = _date_text(start)
         end_text = _date_text(end)
@@ -182,7 +220,13 @@ class FREDMacroData:
                 "FRED_API_KEY is required to fetch FRED macro data. "
                 "Lumibot uses the official FRED/ALFRED API so backtests can request point-in-time vintage observations."
             )
-        return self._get_series_from_api(series, start_text=start_text, end_text=end_text, as_of_date=as_of_date, limit=limit)
+        return self._get_series_from_api(
+            series,
+            start_text=start_text,
+            end_text=end_text,
+            as_of_date=as_of_date,
+            limit=limit,
+        )
 
     def get_latest(self, series_id: str, *, as_of: Any | None = None) -> dict[str, Any]:
         payload = self.get_series(series_id, as_of=as_of)
@@ -190,19 +234,27 @@ class FREDMacroData:
         latest = observations[-1] if observations else None
         return {**payload, "latest": latest, "observations": observations[-10:]}
 
-    def get_snapshot(self, series_ids: list[str] | tuple[str, ...] | str, *, as_of: Any | None = None) -> dict[str, Any]:
-        if isinstance(series_ids, str):
-            requested = [part.strip() for part in series_ids.split(",") if part.strip()]
-        else:
-            requested = [str(part).strip() for part in series_ids if str(part).strip()]
+    def get_snapshot(
+        self,
+        series_ids: list[str] | tuple[str, ...] | str,
+        *,
+        as_of: Any | None = None,
+    ) -> dict[str, Any]:
         values = {}
         errors = {}
-        for series_id in requested:
+        for raw_series_id in _snapshot_series_items(series_ids):
+            error_key = str(raw_series_id or "").strip().upper() or "<EMPTY>"
             try:
-                values[series_id.upper()] = self.get_latest(series_id, as_of=as_of)["latest"]
+                series_id = _normalize_series_id(raw_series_id)
+                values[series_id] = self.get_latest(series_id, as_of=as_of)["latest"]
             except Exception as exc:
-                errors[series_id.upper()] = str(exc)
-        return {"source": "fred", "as_of": self._effective_as_of_date(as_of).isoformat(), "values": values, "errors": errors}
+                errors[error_key] = str(exc)
+        return {
+            "source": "fred",
+            "as_of": self._effective_as_of_date(as_of).isoformat(),
+            "values": values,
+            "errors": errors,
+        }
 
     def _get_series_from_api(
         self,

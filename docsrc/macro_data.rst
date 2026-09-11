@@ -18,6 +18,9 @@ Strategy API
    self.macro.get_latest("UNRATE")
    self.macro.get_snapshot(["FEDFUNDS", "DGS10", "CPIAUCSL", "UNRATE"])
 
+``get_snapshot()`` also accepts comma-separated series IDs. JSON-encoded arrays
+received from agent tool adapters are normalized to the same list form.
+
 Agent Tools
 -----------
 
@@ -46,6 +49,10 @@ available at that time.
 Built-in FRED agent tools are hidden during backtests unless ``FRED_API_KEY`` is
 configured. This prevents agents from accidentally using macro data without a
 point-in-time data contract in historical simulations.
+
+FRED series IDs are validated before any network request. HTTP and transport
+failures omit credential-bearing request URLs so ``FRED_API_KEY`` is not
+exposed through exception text or agent tool errors.
 
 Backtest Date Safety
 --------------------
